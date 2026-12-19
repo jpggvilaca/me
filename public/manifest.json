@@ -1,6 +1,6 @@
 {
-  "short_name": "Personal website",
-  "name": "My personal website",
+  "short_name": "João Vilaça",
+  "name": "João Vilaça — Engineering Lead @ Intel",
   "icons": [
     {
       "src": "favicon.ico",
@@ -10,6 +10,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  "theme_color": "#06080e",
+  "background_color": "#06080e"
 }
