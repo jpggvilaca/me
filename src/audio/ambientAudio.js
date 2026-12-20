@@ -1,4 +1,5 @@
-// Procedural Web Audio: Warm Lofi Felt Piano + Soft Vinyl Dust & Deep Sub Pad
+// 100% Procedural Web Audio Synthesis (Original — No Copyrighted Audio Files)
+// Warm Lofi Electric/Felt Piano Chords + Soft Sub Pad & Subtle Room Floor
 
 class AmbientAudio {
   constructor() {
@@ -16,10 +17,10 @@ class AmbientAudio {
 
     this.ctx = new AudioCtx();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.0001;
+    this.master.gain.setValueAtTime(0.0001, this.ctx.currentTime);
     this.master.connect(this.ctx.destination);
 
-    // Subtle warm vinyl room floor
+    // Subtle warm vinyl/room floor
     const sr = this.ctx.sampleRate;
     const len = sr * 3;
     const buf = this.ctx.createBuffer(1, len, sr);
@@ -36,9 +37,9 @@ class AmbientAudio {
     roomSrc.loop = true;
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 260;
+    lp.frequency.value = 420;
     const roomGain = this.ctx.createGain();
-    roomGain.gain.value = 0.06;
+    roomGain.gain.value = 0.04;
     roomSrc.connect(lp);
     lp.connect(roomGain);
     roomGain.connect(this.master);
@@ -48,23 +49,31 @@ class AmbientAudio {
   async toggle() {
     this.init();
     if (!this.ctx) return false;
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
-    }
+
+    // Trigger resume synchronously inside the user-gesture call stack (required by Safari / iOS)
+    const resumePromise =
+      this.ctx.state === 'suspended' ? this.ctx.resume() : Promise.resolve();
 
     if (this.isPlaying) {
       this.isPlaying = false;
       const now = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(now);
-      this.master.gain.setTargetAtTime(0.0001, now, 0.3);
+      this.master.gain.setValueAtTime(
+        Math.max(this.master.gain.value, 0.0001),
+        now
+      );
+      this.master.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
       clearInterval(this.chordTimer);
       return false;
     }
 
     this.isPlaying = true;
+    await resumePromise;
+
     const now = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(now);
-    this.master.gain.setTargetAtTime(0.42, now, 0.45);
+    this.master.gain.setValueAtTime(0.0001, now);
+    this.master.gain.linearRampToValueAtTime(0.75, now + 0.25);
 
     this.barIndex = 0;
     this.playNextBar();
@@ -86,12 +95,12 @@ class AmbientAudio {
 
     this.playSubPad(bar.bass, 3.5);
     bar.notes.forEach((freq, i) => {
-      this.playFeltPianoNote(freq, 3.3, 0.038, i * 0.075 + Math.random() * 0.02);
+      this.playFeltPianoNote(freq, 3.3, 0.13, i * 0.07 + Math.random() * 0.018);
     });
 
     if (Math.random() < 0.75) {
       const top = bar.notes[bar.notes.length - 1] * 1.5;
-      this.playFeltPianoNote(top, 1.9, 0.022, 1.75);
+      this.playFeltPianoNote(top, 1.9, 0.075, 1.75);
     }
   }
 
@@ -109,16 +118,16 @@ class AmbientAudio {
     osc1.detune.value = (Math.random() - 0.5) * 6;
 
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(740, now);
-    lp.frequency.exponentialRampToValueAtTime(260, now + dur);
+    lp.frequency.setValueAtTime(1450, now);
+    lp.frequency.exponentialRampToValueAtTime(460, now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.045);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.04);
     gain.gain.exponentialRampToValueAtTime(0.0004, now + dur);
 
     const harmGain = this.ctx.createGain();
-    harmGain.gain.setValueAtTime(peak * 0.25, now);
-    harmGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    harmGain.gain.setValueAtTime(peak * 0.3, now);
+    harmGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
 
     osc1.connect(lp);
     osc2.connect(harmGain);
@@ -129,7 +138,7 @@ class AmbientAudio {
     osc1.start(now);
     osc2.start(now);
     osc1.stop(now + dur + 0.08);
-    osc2.stop(now + 0.4);
+    osc2.stop(now + 0.48);
   }
 
   playSubPad(freq, dur) {
@@ -139,7 +148,7 @@ class AmbientAudio {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 0.35);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.3);
     gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
     osc.connect(gain);
     gain.connect(this.master);
