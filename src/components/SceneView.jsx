@@ -154,8 +154,10 @@ const SceneView = ({
     });
     scene.add(gear.group);
 
-    // 4. Camera Framing: Smooth Parallax + Clamped Drag-to-Look, Scroll-to-Zoom & Presets
+    // 4. Camera Framing: Smooth Parallax + Clamped Drag/Touch-to-Look, Scroll/Pinch-to-Zoom & Presets
     const baseTarget = new THREE.Vector3(0.0, 1.14, -0.14);
+    let portraitScale = 1.0;
+    let isPortrait = false;
     let camDist = 1.84;
     let targetDist = 1.84;
     let yaw = 0.0;
@@ -164,10 +166,19 @@ const SceneView = ({
     let targetPitch = 1.37;
     let presetLookOverride = null;
 
+    const computePortraitScale = (w, h, fovDeg) => {
+      const aspect = w / Math.max(h, 1);
+      if (aspect >= 0.95) return 1.0;
+      const halfV = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+      const halfH = halfV * aspect;
+      const neededDist = 0.88 / Math.max(halfH, 0.16);
+      return THREE.MathUtils.clamp(neededDist / 1.84, 1.0, 2.15);
+    };
+
     presetTriggerRef.current = (presetId) => {
       const p = PRESET_VIEWS[presetId];
       if (!p) return;
-      targetDist = p.dist;
+      targetDist = p.dist * portraitScale;
       targetYaw = p.yaw;
       targetPitch = p.pitch;
       presetLookOverride = { y: p.targetY, z: p.targetZ };
@@ -176,51 +187,108 @@ const SceneView = ({
     const pointer = new THREE.Vector2(0, 0);
     const smoothPointer = new THREE.Vector2(0, 0);
     const raycaster = new THREE.Raycaster();
+    const activePointers = new Map();
     let isDragging = false;
     let dragMoved = false;
     let dragOrigin = { x: 0, y: 0 };
+    let lastPinchDist = null;
+
+    const getPinchDistance = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return null;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
 
     const onPointerDown = (e) => {
-      if (e.button !== 0) return;
-      isDragging = true;
-      dragMoved = false;
-      dragOrigin = { x: e.clientX, y: e.clientY };
-      renderer.domElement.style.cursor = 'grabbing';
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        isDragging = true;
+        dragMoved = false;
+        dragOrigin = { x: e.clientX, y: e.clientY };
+        lastPinchDist = null;
+        renderer.domElement.style.cursor = 'grabbing';
+      } else if (activePointers.size === 2) {
+        isDragging = false;
+        dragMoved = true;
+        lastPinchDist = getPinchDistance();
+      }
     };
 
     const onPointerMove = (e) => {
       const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-      if (isDragging) {
-        if (Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) {
-          dragMoved = true;
-          presetLookOverride = null;
-          liveStateRef.current.onManualCamera?.();
-        }
-        targetYaw = THREE.MathUtils.clamp(
-          targetYaw - e.movementX * 0.0038,
-          -0.52,
-          0.52
-        );
-        targetPitch = THREE.MathUtils.clamp(
-          targetPitch - e.movementY * 0.0032,
-          0.92,
-          1.52
-        );
-        return;
+      if (e.pointerType !== 'touch') {
+        pointer.set(nx, ny);
       }
 
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(displays.clickableScreens, false);
-      renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+      const prev = activePointers.get(e.pointerId);
+      if (prev) {
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        prev.x = e.clientX;
+        prev.y = e.clientY;
+
+        if (activePointers.size === 2) {
+          const dist = getPinchDistance();
+          if (dist != null && lastPinchDist != null) {
+            const deltaPinch = lastPinchDist - dist;
+            presetLookOverride = null;
+            liveStateRef.current.onManualCamera?.();
+            targetDist = THREE.MathUtils.clamp(
+              targetDist + deltaPinch * 0.0085,
+              0.72,
+              2.35 * portraitScale
+            );
+          }
+          lastPinchDist = dist;
+          return;
+        }
+
+        if (isDragging) {
+          if (Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) {
+            dragMoved = true;
+            presetLookOverride = null;
+            liveStateRef.current.onManualCamera?.();
+          }
+          const rotSpeed = e.pointerType === 'touch' ? 0.0052 : 0.0038;
+          const pitchSpeed = e.pointerType === 'touch' ? 0.0042 : 0.0032;
+          targetYaw = THREE.MathUtils.clamp(
+            targetYaw - dx * rotSpeed,
+            -0.52,
+            0.52
+          );
+          targetPitch = THREE.MathUtils.clamp(
+            targetPitch - dy * pitchSpeed,
+            0.92,
+            1.52
+          );
+          return;
+        }
+      }
+
+      if (e.pointerType !== 'touch') {
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(displays.clickableScreens, false);
+        renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+      }
     };
 
     const onPointerUp = (e) => {
-      if (e.button !== 0) return;
-      if (!dragMoved) {
-        raycaster.setFromCamera(pointer, camera);
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const wasSingleTap = activePointers.size === 1 && !dragMoved;
+      activePointers.delete(e.pointerId);
+
+      if (wasSingleTap) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const tapVec = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        raycaster.setFromCamera(tapVec, camera);
         const hits = raycaster.intersectObjects(displays.clickableScreens, false);
         if (hits.length > 0) {
           const role = hits[0].object.userData?.screenRole;
@@ -231,8 +299,14 @@ const SceneView = ({
           }
         }
       }
-      isDragging = false;
-      renderer.domElement.style.cursor = 'grab';
+
+      if (activePointers.size < 2) {
+        lastPinchDist = null;
+      }
+      if (activePointers.size === 0) {
+        isDragging = false;
+        renderer.domElement.style.cursor = 'grab';
+      }
     };
 
     const onWheel = (e) => {
@@ -242,7 +316,7 @@ const SceneView = ({
       targetDist = THREE.MathUtils.clamp(
         targetDist + e.deltaY * 0.0015,
         0.68,
-        2.35
+        2.35 * portraitScale
       );
     };
 
@@ -251,15 +325,38 @@ const SceneView = ({
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
 
+    let initializedResize = false;
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
-      camera.aspect = w / h;
-      camera.fov = w < 680 ? 52 : 41;
+      const aspect = w / Math.max(h, 1);
+      isPortrait = aspect < 0.9;
+      const fov = isPortrait ? 56 : w < 680 ? 50 : 41;
+      const nextScale = computePortraitScale(w, h, fov);
+
+      if (!initializedResize) {
+        portraitScale = nextScale;
+        camDist = 1.84 * portraitScale;
+        targetDist = camDist;
+        initializedResize = true;
+      } else if (Math.abs(nextScale - portraitScale) > 0.01) {
+        const ratio = nextScale / portraitScale;
+        portraitScale = nextScale;
+        targetDist = THREE.MathUtils.clamp(
+          targetDist * ratio,
+          0.68,
+          2.35 * portraitScale
+        );
+      }
+
+      camera.aspect = aspect;
+      camera.fov = fov;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, isPortrait ? 1.5 : 2));
       renderer.setSize(w, h);
       composer.setSize(w, h);
       bloomPass.setSize(w, h);
@@ -271,6 +368,7 @@ const SceneView = ({
     const clock = new THREE.Clock();
     let rafId = null;
     const currentLook = baseTarget.clone();
+    if (isPortrait) currentLook.y -= 0.34;
     const desiredLook = new THREE.Vector3();
     const sphericalOffset = new THREE.Vector3();
 
@@ -290,26 +388,30 @@ const SceneView = ({
       const drawerShift =
         state.drawerOpen && container.clientWidth > 900 ? -0.24 : 0.0;
 
-      // As user zooms in close (camDist < 1.25), smoothly lower lookAt toward desk surface (y=0.84) so close-ups inspect mouse, controller & keyboard directly!
-      const zoomFocusT = THREE.MathUtils.clamp((1.5 - camDist) / 0.75, 0, 1);
-      const focusY = presetLookOverride
+      // On portrait phones, lower lookAt slightly so the full desk & 5 posters sit cleanly in the upper ~58% above the hero card
+      const normalizedDist = camDist / portraitScale;
+      const zoomFocusT = THREE.MathUtils.clamp((1.5 - normalizedDist) / 0.75, 0, 1);
+      const portraitOffsetY = isPortrait ? -0.34 * (1.0 - zoomFocusT * 0.75) : 0.0;
+
+      const focusY = (presetLookOverride
         ? presetLookOverride.y
-        : THREE.MathUtils.lerp(baseTarget.y, 0.84, zoomFocusT);
+        : THREE.MathUtils.lerp(baseTarget.y, 0.84, zoomFocusT)) + portraitOffsetY;
       const focusZ = presetLookOverride
         ? presetLookOverride.z
         : THREE.MathUtils.lerp(baseTarget.z, 0.06, zoomFocusT);
 
+      const parallaxScale = isPortrait ? 0.0 : 1.0;
       desiredLook.set(
-        baseTarget.x + drawerShift + smoothPointer.x * 0.025,
-        focusY + smoothPointer.y * 0.02,
+        baseTarget.x + drawerShift + smoothPointer.x * 0.025 * parallaxScale,
+        focusY + smoothPointer.y * 0.02 * parallaxScale,
         focusZ
       );
       currentLook.lerp(desiredLook, Math.min(1, delta * 3.8));
 
       sphericalOffset.setFromSphericalCoords(
         camDist,
-        pitch - smoothPointer.y * 0.022,
-        yaw + smoothPointer.x * 0.032
+        pitch - smoothPointer.y * 0.022 * parallaxScale,
+        yaw + smoothPointer.x * 0.032 * parallaxScale
       );
       camera.position.copy(currentLook).add(sphericalOffset);
       camera.lookAt(currentLook);
@@ -330,6 +432,7 @@ const SceneView = ({
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
       walnutTex.dispose();

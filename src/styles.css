@@ -51,6 +51,9 @@ a {
   width: 100%;
   height: 100%;
   z-index: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .vignette {
@@ -653,23 +656,76 @@ a {
     top: 12px;
     left: 12px;
     right: 12px;
+    gap: 8px;
+  }
+
+  .nav-shell {
+    padding: 4px 8px 4px 12px;
+    gap: 4px;
   }
 
   .brand-role {
     display: none;
   }
 
-  .hero-card,
-  .panel {
+  .nav-items {
+    margin-left: 4px;
+    padding-left: 8px;
+  }
+
+  .nav-btn {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+
+  .hero-card {
     top: auto;
     left: 12px;
     right: 12px;
     bottom: 12px;
     width: auto;
-    max-height: 60vh;
+    padding: 16px 18px;
+  }
+
+  .hero-identity {
+    gap: 11px;
+    margin-bottom: 10px;
+  }
+
+  .hero-avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hero-name {
+    font-size: 17px;
+  }
+
+  .hero-headline {
+    font-size: 13px;
+  }
+
+  .hero-pitch {
+    font-size: 13.5px;
+    margin-bottom: 13px;
+  }
+
+  .panel {
+    top: 62px;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: none;
   }
 
   .camera-bar {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .social-icons {
     display: none;
   }
 }
